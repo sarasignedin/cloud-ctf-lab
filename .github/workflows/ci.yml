@@ -51,11 +51,32 @@ jobs:
       - name: Flag path works
         run: ./challenge/build/pk-updater --diag | grep -q 'FLAG{ghidra-found-me-'
 
-  pyghidra-solve:
-    # Real Ghidra + PyGhidra, headless. Heavier, so it runs only when the
-    # Stage 1 pieces change or on demand.
+  # Decide whether the heavy Ghidra job needs to run. Using a real path
+  # filter instead of a hand-rolled commit check, so it fires reliably
+  # (including on the first push to a new repo, where it treats all as changed).
+  changes:
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || contains(join(github.event.commits.*.modified, ' '), 'solutions/') || contains(join(github.event.commits.*.added, ' '), 'solutions/')
+    outputs:
+      solver: ${{ steps.filter.outputs.solver }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            solver:
+              - 'solutions/**'
+              - 'challenge/**'
+              - 'scripts/gen_secrets.py'
+              - 'scripts/build_challenge.sh'
+              - '.github/workflows/ci.yml'
+
+  pyghidra-solve:
+    # Real Ghidra + PyGhidra, headless. Heavy (downloads Ghidra), so it runs
+    # only when the Stage 1 pieces change, or on demand via "Run workflow".
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.solver == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -65,13 +86,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Download latest Ghidra release
+      - name: Find the latest Ghidra release
+        id: ghidra
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download -R NationalSecurityAgency/ghidra --pattern '*PUBLIC*.zip' -D /tmp/ghidra
-          unzip -q /tmp/ghidra/*.zip -d /opt
-          echo "GHIDRA_INSTALL_DIR=$(ls -d /opt/ghidra_*_PUBLIC)" >> "$GITHUB_ENV"
+          tag=$(gh release view -R NationalSecurityAgency/ghidra --json tagName -q .tagName)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Cache the Ghidra install
+        id: cache-ghidra
+        uses: actions/cache@v4
+        with:
+          path: /opt/ghidra
+          key: ghidra-${{ steps.ghidra.outputs.tag }}
+      - name: Download Ghidra (only on a cache miss)
+        if: steps.cache-ghidra.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ steps.ghidra.outputs.tag }}" \
+            -R NationalSecurityAgency/ghidra --pattern '*PUBLIC*.zip' -D /tmp/ghidra
+          mkdir -p /opt/ghidra
+          unzip -q /tmp/ghidra/*.zip -d /opt/ghidra
+      - name: Point GHIDRA_INSTALL_DIR at it
+        run: echo "GHIDRA_INSTALL_DIR=$(ls -d /opt/ghidra/ghidra_*_PUBLIC)" >> "$GITHUB_ENV"
       - name: Install PyGhidra from the Ghidra distribution
         run: pip install "$GHIDRA_INSTALL_DIR"/Ghidra/Features/PyGhidra/pypkg/dist/pyghidra-*.whl
       - run: scripts/build_challenge.sh --example
