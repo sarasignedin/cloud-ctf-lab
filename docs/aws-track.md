@@ -18,20 +18,28 @@ default and it's free. See the main [README](../README.md).
 
 Use a **brand-new account just for this lab**, never a work account.
 
-1. Sign up at aws.amazon.com and choose the **Free plan**.
+1. Sign up at aws.amazon.com and choose the **Free plan** when asked.
 2. Do **not** add the account to an AWS Organization or set up Control
-   Tower — that ends the free credits.
-3. Turn on MFA for the root user; don't create root access keys.
-4. Create an IAM user `ctf-admin` with `AdministratorAccess`, give it an
-   access key, and configure the CLI:
+   Tower — that ends the free credits. (If you don't know what those are,
+   good — just don't turn them on.)
+3. Turn on MFA (two-step login) for the root user; don't create root access
+   keys.
+4. Create your day-to-day admin user. In the AWS Console:
+   - **IAM → Users → Create user**, name it `ctf-admin`.
+   - Attach the **AdministratorAccess** permission.
+   - Open the user, turn on MFA, then **Security credentials → Create access
+     key → Command Line Interface (CLI)**. Copy the **Access key ID** and
+     **Secret access key** (the secret is shown only once).
+5. Point the CLI at it. Install the AWS CLI v2 and Terraform ≥ 1.5 first (see
+   [setup.md](setup.md) for how), then:
 
 ```bash
-aws configure --profile ctf-admin      # region us-east-1
-aws sts get-caller-identity --profile ctf-admin
+aws configure --profile ctf-admin      # region: us-east-1   output: json
+aws sts get-caller-identity --profile ctf-admin    # should print your account number
 ```
 
-You also need Terraform ≥ 1.5 and the AWS CLI v2 installed (see
-[setup.md](setup.md) for the tool list).
+> **Keep the region as `us-east-1`** — it matches the lab's default. If you
+> pick another region, set `region` in `terraform/terraform.tfvars` to match.
 
 ---
 
