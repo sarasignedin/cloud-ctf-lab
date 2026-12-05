@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  stage1-build-and-solve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with AWS doc example key (no AWS access)
+        run: |
+          scripts/build_challenge.sh --example
+          EASY=1 scripts/build_challenge.sh --example
+          scripts/build_challenge.sh --example
+      - name: Binary must not leak plaintext secrets or the flag
+        run: |
+          ! strings challenge/build/pk-updater | grep -E 'wJalrXUtnFEMI|FLAG\{|--diag'
+      - name: Solver recovers the key
+        run: |
+          python3 -I solutions/extract_keys.py challenge/build/pk-updater | tee out.txt
+          grep -q 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' out.txt
+      - name: Flag path works
+        run: ./challenge/build/pk-updater --diag | grep -q 'FLAG{ghidra-found-me-'
+
+  pyghidra-solve:
+    # Real Ghidra + PyGhidra, headless. Heavier, so it runs only when the
+    # Stage 1 pieces change or on demand.
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || contains(join(github.event.commits.*.modified, ' '), 'solutions/') || contains(join(github.event.commits.*.added, ' '), 'solutions/')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download latest Ghidra release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download -R NationalSecurityAgency/ghidra --pattern '*PUBLIC*.zip' -D /tmp/ghidra
+          unzip -q /tmp/ghidra/*.zip -d /opt
+          echo "GHIDRA_INSTALL_DIR=$(ls -d /opt/ghidra_*_PUBLIC)" >> "$GITHUB_ENV"
+      - name: Install PyGhidra from the Ghidra distribution
+        run: pip install "$GHIDRA_INSTALL_DIR"/Ghidra/Features/PyGhidra/pypkg/dist/pyghidra-*.whl
+      - run: scripts/build_challenge.sh --example
+      - name: PyGhidra solver recovers the key
+        run: |
+          python3 solutions/pyghidra_solve.py challenge/build/pk-updater | tee out.txt
+          grep -q 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' out.txt

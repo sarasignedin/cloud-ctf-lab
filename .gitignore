@@ -1,0 +1,24 @@
+# Live lab secrets: never commit
+challenge/build/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform/
+.terraform.lock.hcl
+terraform/.build/
+crash.log
+
+# Your attack/defense artifacts
+logs/
+loot/
+ghidra/projects/
+*.gpr
+*.rep/
+
+# Local creds and tooling
+.env
+.aws/
+__pycache__/
+*.pyc
+.venv/

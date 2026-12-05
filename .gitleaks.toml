@@ -1,0 +1,13 @@
+title = "cloud-ctf-lab"
+
+[extend]
+useDefault = true
+
+# AWS's published documentation example credentials are used for the
+# offline "--example" build and as a decoy string. They are not real.
+[allowlist]
+description = "AWS documentation example credentials"
+regexes = [
+  '''AKIAIOSFODNN7EXAMPLE''',
+  '''wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY''',
+]

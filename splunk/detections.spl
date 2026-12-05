@@ -1,0 +1,100 @@
+``` ==========================================================================
+ cloud-ctf-lab detections (SPL)
+ Each block is one saved search. Run over "All time" for the lab index.
+ Uses macros from splunk/macros.conf.
+ ========================================================================== ```
+
+
+``` D1  Long-term IAM user key doing self-discovery and enumeration
+    Leaked keys almost always start with "who am I, what can I do". ```
+`ctf_ct` "userIdentity.type"=IAMUser NOT `ctf_expected_admins`
+  (eventName IN (GetCallerIdentity, GetUser, ListUserPolicies, GetUserPolicy,
+     ListAttachedUserPolicies, ListAttachedRolePolicies, ListRoles, ListUsers)
+   OR eventName=ListFunctions* OR eventName=Describe*)
+| bin _time span=10m
+| stats dc(eventName) AS distinct_calls values(eventName) AS calls
+        values(sourceIPAddress) AS src values(userAgent) AS ua
+        count(eval(isnotnull(errorCode))) AS errors
+        BY _time "userIdentity.arn" "userIdentity.accessKeyId"
+| where distinct_calls >= 3
+| sort - distinct_calls
+
+
+``` D2  Lambda code or config pulled by a human/IAM user
+    GetFunction returns a presigned URL to the deployment package. ```
+`ctf_ct` eventSource=lambda.amazonaws.com
+  (eventName=GetFunction* OR eventName=GetFunctionConfiguration*)
+  NOT `ctf_expected_admins`
+| table _time "userIdentity.arn" "userIdentity.accessKeyId" sourceIPAddress userAgent
+        eventName "requestParameters.functionName" errorCode
+
+
+``` D3  AssumeRole by an IAM user with an ExternalId
+    ExternalId is meant for third parties. An internal user presenting one is odd. ```
+`ctf_ct` eventName=AssumeRole "userIdentity.type"=IAMUser
+  "requestParameters.externalId"=*
+| table _time "userIdentity.arn" sourceIPAddress "requestParameters.roleArn"
+        "requestParameters.roleSessionName" "responseElements.credentials.accessKeyId"
+        errorCode
+
+
+``` D4  Attack chain: follow the temporary key minted by AssumeRole
+    Joins the session's ASIA key to everything it did afterwards. ```
+`ctf_ct` eventName=AssumeRole "userIdentity.type"=IAMUser
+| rename "responseElements.credentials.accessKeyId" AS session_key
+| fields _time session_key "userIdentity.arn" "requestParameters.roleArn"
+         "requestParameters.roleSessionName" sourceIPAddress
+| rename "userIdentity.arn" AS origin_user sourceIPAddress AS origin_ip _time AS assumed_at
+| join type=inner session_key
+    [ search `ctf_ct` "userIdentity.type"=AssumedRole
+      | rename "userIdentity.accessKeyId" AS session_key
+      | stats min(_time) AS first_use max(_time) AS last_use
+              values(eventName) AS actions values(sourceIPAddress) AS session_ips
+              values("requestParameters.bucketName") AS buckets
+              values("requestParameters.key") AS objects
+              values("requestParameters.name") AS parameters
+              BY session_key ]
+| eval minutes_to_first_use=round((first_use-assumed_at)/60,1)
+| convert ctime(assumed_at) ctime(first_use) ctime(last_use)
+| table assumed_at origin_user origin_ip "requestParameters.roleArn"
+        "requestParameters.roleSessionName" session_key first_use last_use
+        minutes_to_first_use actions buckets objects parameters session_ips
+
+
+``` D5  SecureString decrypted by anyone other than the expected job ```
+`ctf_ct` eventSource=ssm.amazonaws.com eventName IN (GetParameter, GetParameters, GetParametersByPath)
+  "requestParameters.withDecryption"=true
+| eval session=mvindex(split('userIdentity.arn',"/"),-1)
+| where session!="telemetry-sync"
+| table _time "userIdentity.arn" session sourceIPAddress "requestParameters.name" "requestParameters.path"
+
+
+``` D6  AccessDenied burst: enumeration guessing at permissions ```
+`ctf_ct` errorCode IN (AccessDenied, AccessDeniedException, Client.UnauthorizedOperation, UnauthorizedOperation)
+| bin _time span=5m
+| stats count dc(eventName) AS distinct_denied values(eventName) AS denied
+        BY _time "userIdentity.arn" sourceIPAddress
+| where count >= 5
+
+
+``` D7  Risk-based rollup (RBA-style without ES): score each identity
+    across the behaviors above, then alert on the total. ```
+`ctf_ct`
+| eval actor=coalesce('userIdentity.accessKeyId','userIdentity.arn')
+| eval risk=case(
+    eventName IN ("GetUserPolicy","ListUserPolicies","ListAttachedUserPolicies") AND 'userIdentity.type'="IAMUser", 10,
+    match(eventName,"^ListFunctions"), 10,
+    match(eventName,"^GetFunction"), 25,
+    eventName="AssumeRole" AND isnotnull('requestParameters.externalId') AND 'userIdentity.type'="IAMUser", 30,
+    eventName="ListBuckets" OR eventName="ListObjects" OR eventName="ListObjectsV2", 10,
+    eventName="GetObject" AND 'userIdentity.type'="AssumedRole", 15,
+    eventName IN ("GetParameter","GetParametersByPath") AND 'requestParameters.withDecryption'="true", 40,
+    isnotnull(errorCode), 2,
+    true(), 0)
+| where risk > 0
+| eval principal=case('userIdentity.type'="AssumedRole", 'userIdentity.sessionContext.sessionIssuer.userName', true(), 'userIdentity.userName')
+| stats sum(risk) AS risk_score values(eventName) AS behaviors dc(eventName) AS distinct
+        values(sourceIPAddress) AS src min(_time) AS first max(_time) AS last BY principal
+| where risk_score >= 50
+| convert ctime(first) ctime(last)
+| sort - risk_score

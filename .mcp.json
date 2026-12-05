@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "pyghidra-mcp": {
+      "command": "uvx",
+      "args": [
+        "pyghidra-mcp",
+        "--transport",
+        "stdio",
+        "--project-path",
+        "ghidra/projects",
+        "--project-name",
+        "cloud-ctf-lab",
+        "challenge/build/pk-updater"
+      ],
+      "env": {
+        "GHIDRA_INSTALL_DIR": "${GHIDRA_INSTALL_DIR}"
+      }
+    }
+  }
+}
