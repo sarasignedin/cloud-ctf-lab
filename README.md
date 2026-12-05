@@ -13,6 +13,10 @@ No prior reverse-engineering or AWS hacking experience is needed. Every
 stage has hints you can open one at a time, and there's a full walkthrough
 if you get stuck.
 
+> **New here? Start with [GETTING_STARTED.md](GETTING_STARTED.md)** — a
+> one-page checklist. You can do the first stage in 5 minutes with no AWS
+> account and nothing to pay.
+
 ---
 
 ## Contents
