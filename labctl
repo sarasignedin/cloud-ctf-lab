@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""
+labctl: the lab's stand-in for the AWS CLI. It talks to the local mini-cloud
+(cloud-sim/server.py), so you practice the exact same attacker moves with no
+AWS account.
+
+Commands mirror the real thing:
+
+    ./labctl configure --profile leaked
+    ./labctl --profile leaked sts get-caller-identity
+    ./labctl --profile leaked iam get-user
+    ./labctl --profile leaked iam list-user-policies
+    ./labctl --profile leaked iam get-user-policy --policy-name updater-runtime
+    ./labctl --profile leaked lambda list-functions
+    ./labctl --profile leaked lambda get-function --function-name NAME
+    ./labctl --profile leaked lambda get-function-code --function-name NAME
+    ./labctl --profile leaked sts assume-role \\
+        --role-arn ARN --external-id ID --role-session-name NAME --save-profile audit
+    ./labctl --profile audit s3 ls s3://BUCKET
+    ./labctl --profile audit s3 cp s3://BUCKET/KEY -
+    ./labctl --profile audit ssm describe-parameters
+    ./labctl --profile audit ssm get-parameters-by-path --path /lab/ --with-decryption
+
+Endpoint defaults to http://127.0.0.1:8099 (override with LAB_ENDPOINT).
+"""
+import argparse
+import getpass
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROFILES = os.environ.get("LAB_PROFILES", os.path.join(HERE, ".labctl", "profiles.json"))
+ENDPOINT = os.environ.get("LAB_ENDPOINT", "http://127.0.0.1:8099")
+DEFAULT_SRC_IP = os.environ.get("LAB_SOURCE_IP", "203.0.113.37")  # TEST-NET, a fake "attacker" IP
+
+
+def load_profiles():
+    if os.path.exists(PROFILES):
+        with open(PROFILES) as f:
+            return json.load(f)
+    return {}
+
+
+def save_profiles(p):
+    os.makedirs(os.path.dirname(PROFILES), exist_ok=True)
+    fd = os.open(PROFILES, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(p, f, indent=2)
+
+
+def creds_for(profile):
+    # A saved profile wins. Env vars are only a fallback, so scripts and CI
+    # can inject the leaked key without a profile file while still letting a
+    # later --save-profile (e.g. the assumed role) take over.
+    profs = load_profiles()
+    if profile in profs:
+        return profs[profile]
+    if os.environ.get("LAB_ACCESS_KEY_ID"):
+        return {
+            "access_key_id": os.environ["LAB_ACCESS_KEY_ID"],
+            "secret_access_key": os.environ.get("LAB_SECRET_ACCESS_KEY", ""),
+            "session_token": os.environ.get("LAB_SESSION_TOKEN", ""),
+        }
+    sys.exit(f"no profile '{profile}'. Run: ./labctl configure --profile {profile}")
+
+
+def call(profile, service, action, params, src_ip):
+    c = creds_for(profile)
+    body = json.dumps({"service": service, "action": action, "params": params}).encode()
+    req = urllib.request.Request(ENDPOINT, data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("X-Lab-Access-Key-Id", c.get("access_key_id", ""))
+    req.add_header("X-Lab-Session-Token", c.get("session_token", "") or "")
+    req.add_header("X-Lab-Source-Ip", src_ip)
+    req.add_header("User-Agent", "labctl/1.0")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["result"]
+    except urllib.error.HTTPError as e:
+        detail = json.load(e) if e.headers.get("Content-Type", "").startswith("application/json") else {}
+        print(f"error: {detail.get('error', e.code)}: {detail.get('message', '')}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        sys.exit(f"cannot reach the lab at {ENDPOINT} ({e.reason}). Is it running? (docker compose up / make up)")
+
+
+def fetch_code(location):
+    url = ENDPOINT.rstrip("/") + location
+    with urllib.request.urlopen(url, timeout=10) as r:
+        return json.load(r)
+
+
+def pp(obj):
+    print(json.dumps(obj, indent=2))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="labctl", add_help=True)
+    ap.add_argument("--profile", default="leaked")
+    ap.add_argument("--source-ip", default=DEFAULT_SRC_IP,
+                    help="IP recorded in the logs (play the attacker from a fixed IP)")
+    sub = ap.add_subparsers(dest="service", required=True)
+
+    pc = sub.add_parser("configure")
+    pc.add_argument("--access-key-id")
+    pc.add_argument("--secret-access-key")
+
+    psts = sub.add_parser("sts").add_subparsers(dest="action", required=True)
+    psts.add_parser("get-caller-identity")
+    pa = psts.add_parser("assume-role")
+    pa.add_argument("--role-arn", required=True)
+    pa.add_argument("--external-id", required=True)
+    pa.add_argument("--role-session-name", required=True)
+    pa.add_argument("--save-profile", help="store the temp creds as this profile")
+
+    piam = sub.add_parser("iam").add_subparsers(dest="action", required=True)
+    piam.add_parser("get-user")
+    piam.add_parser("list-user-policies")
+    pgup = piam.add_parser("get-user-policy")
+    pgup.add_argument("--policy-name", required=True)
+
+    plam = sub.add_parser("lambda").add_subparsers(dest="action", required=True)
+    plam.add_parser("list-functions")
+    for a in ("get-function", "get-function-code"):
+        p = plam.add_parser(a)
+        p.add_argument("--function-name", required=True)
+
+    ps3 = sub.add_parser("s3").add_subparsers(dest="action", required=True)
+    pls = ps3.add_parser("ls")
+    pls.add_argument("target")  # s3://bucket[/prefix]
+    pcp = ps3.add_parser("cp")
+    pcp.add_argument("source")  # s3://bucket/key
+    pcp.add_argument("dest")    # - for stdout
+
+    pssm = sub.add_parser("ssm").add_subparsers(dest="action", required=True)
+    pssm.add_parser("describe-parameters")
+    pgp = pssm.add_parser("get-parameter")
+    pgp.add_argument("--name", required=True)
+    pgp.add_argument("--with-decryption", action="store_true")
+    pgpp = pssm.add_parser("get-parameters-by-path")
+    pgpp.add_argument("--path", required=True)
+    pgpp.add_argument("--with-decryption", action="store_true")
+
+    args = ap.parse_args()
+    prof, ip = args.profile, args.source_ip
+
+    if args.service == "configure":
+        profs = load_profiles()
+        akid = args.access_key_id or input("Access key id: ").strip()
+        sk = args.secret_access_key or getpass.getpass("Secret access key: ").strip()
+        profs[prof] = {"access_key_id": akid, "secret_access_key": sk, "session_token": ""}
+        save_profiles(profs)
+        print(f"saved profile '{prof}'")
+        return
+
+    if args.service == "sts" and args.action == "get-caller-identity":
+        pp(call(prof, "sts", "GetCallerIdentity", {}, ip))
+    elif args.service == "sts" and args.action == "assume-role":
+        res = call(prof, "sts", "AssumeRole", {
+            "RoleArn": args.role_arn, "ExternalId": args.external_id,
+            "RoleSessionName": args.role_session_name}, ip)
+        if args.save_profile:
+            profs = load_profiles()
+            cr = res["Credentials"]
+            profs[args.save_profile] = {"access_key_id": cr["AccessKeyId"],
+                                        "secret_access_key": cr["SecretAccessKey"],
+                                        "session_token": cr["SessionToken"]}
+            save_profiles(profs)
+            print(f"saved temporary creds as profile '{args.save_profile}'")
+        pp(res)
+
+    elif args.service == "iam" and args.action == "get-user":
+        pp(call(prof, "iam", "GetUser", {}, ip))
+    elif args.service == "iam" and args.action == "list-user-policies":
+        pp(call(prof, "iam", "ListUserPolicies", {}, ip))
+    elif args.service == "iam" and args.action == "get-user-policy":
+        pp(call(prof, "iam", "GetUserPolicy", {"PolicyName": args.policy_name}, ip))
+
+    elif args.service == "lambda" and args.action == "list-functions":
+        pp(call(prof, "lambda", "ListFunctions", {}, ip))
+    elif args.service == "lambda" and args.action == "get-function":
+        pp(call(prof, "lambda", "GetFunction", {"FunctionName": args.function_name}, ip))
+    elif args.service == "lambda" and args.action == "get-function-code":
+        res = call(prof, "lambda", "GetFunction", {"FunctionName": args.function_name}, ip)
+        code = fetch_code(res["Code"]["Location"])
+        for fname, text in code.items():
+            print(f"===== {fname} =====\n{text}")
+
+    elif args.service == "s3" and args.action == "ls":
+        bucket, _, prefix = args.target.replace("s3://", "").partition("/")
+        res = call(prof, "s3", "ListObjectsV2", {"Bucket": bucket, "Prefix": prefix}, ip)
+        for o in res.get("Contents", []):
+            print(o["Key"])
+    elif args.service == "s3" and args.action == "cp":
+        bucket, _, key = args.source.replace("s3://", "").partition("/")
+        res = call(prof, "s3", "GetObject", {"Bucket": bucket, "Key": key}, ip)
+        body = res["Body"]
+        if args.dest == "-":
+            sys.stdout.write(body if body.endswith("\n") else body + "\n")
+        else:
+            with open(args.dest, "w") as f:
+                f.write(body)
+            print(f"wrote {args.dest}")
+
+    elif args.service == "ssm" and args.action == "describe-parameters":
+        pp(call(prof, "ssm", "DescribeParameters", {}, ip))
+    elif args.service == "ssm" and args.action == "get-parameter":
+        pp(call(prof, "ssm", "GetParameter",
+                {"Name": args.name, "WithDecryption": args.with_decryption}, ip))
+    elif args.service == "ssm" and args.action == "get-parameters-by-path":
+        pp(call(prof, "ssm", "GetParametersByPath",
+                {"Path": args.path, "WithDecryption": args.with_decryption}, ip))
+
+
+if __name__ == "__main__":
+    main()

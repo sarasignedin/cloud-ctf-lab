@@ -1,0 +1,18 @@
+# Start the whole lab backend with one command:
+#
+#   docker compose up        (add -d to run in the background)
+#
+# No AWS account, no card, no cost. The mini-cloud listens on
+# http://127.0.0.1:8099 and writes CloudTrail-style logs into ./logs so the
+# blue-team hunts can read them.
+services:
+  cloud:
+    build: .
+    image: cloud-ctf-lab
+    ports:
+      - "127.0.0.1:8099:8099"
+    volumes:
+      # share state + logs with the host
+      - ./cloud-sim/state.json:/app/cloud-sim/state.json:ro
+      - ./logs:/app/logs
+    restart: unless-stopped

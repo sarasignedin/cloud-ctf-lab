@@ -20,17 +20,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
 
-  terraform:
+  playthrough:
+    # Spin up the mini-cloud and play all four stages end to end, then
+    # confirm the blue-team logs captured the attack. No AWS, no Docker.
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: terraform
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false
-      - run: terraform validate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y jq
+      - name: Full attack-and-hunt self-test
+        run: make playthrough
 
   stage1-build-and-solve:
     runs-on: ubuntu-latest

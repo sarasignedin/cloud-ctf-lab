@@ -1,21 +1,33 @@
-.PHONY: help init up binary binary-example easy mcp solve-raw solve-pyghidra logs check down clean
+.PHONY: help seed up up-local down logs-clean binary binary-example easy mcp \
+        solve-raw solve-pyghidra check hunt playthrough clean
 
 help:
-	@echo "make init            terraform init"
-	@echo "make up              deploy the lab to your sandbox AWS account"
-	@echo "make binary          build Stage 1 binary with the live lab key"
-	@echo "make binary-example  build with AWS doc example key (no AWS needed)"
+	@echo "make up              start the lab in Docker (docker compose up -d)"
+	@echo "make up-local        start the lab with plain Python (no Docker)"
+	@echo "make down            stop the lab"
+	@echo "make seed            create randomized flags/keys (cloud-sim/state.json)"
+	@echo "make binary          build Stage 1 binary with the lab key"
+	@echo "make binary-example  build with AWS doc example key (no lab needed)"
 	@echo "make easy            build with symbols, -O0 (beginner mode)"
-	@echo "make mcp             start pyghidra-mcp on 127.0.0.1:8000"
-	@echo "make logs            pull CloudTrail into logs/cloudtrail.ndjson"
+	@echo "make mcp             start pyghidra-mcp for AI-assisted reversing"
 	@echo "make check FLAG=...  check a flag"
-	@echo "make down            destroy everything (do this when done)"
+	@echo "make hunt            run the blue-team jq hunts over the logs"
+	@echo "make playthrough     scripted end-to-end self-test (used by CI)"
+	@echo "make clean           remove build output, logs, and lab state"
 
-init:
-	terraform -chdir=terraform init
+seed:
+	python3 -I scripts/seed.py
 
-up:
-	terraform -chdir=terraform apply
+up: seed
+	docker compose up -d --build
+	@echo "lab running at http://127.0.0.1:8099  (stop with: make down)"
+
+up-local: seed
+	@echo "starting mini-cloud with Python on http://127.0.0.1:8099 (Ctrl-C to stop)"
+	python3 cloud-sim/server.py
+
+down:
+	- docker compose down
 
 binary:
 	scripts/build_challenge.sh
@@ -35,15 +47,15 @@ solve-raw:
 solve-pyghidra:
 	python3 -I solutions/pyghidra_solve.py challenge/build/pk-updater
 
-logs:
-	python3 -I scripts/collect_cloudtrail.py
-
 check:
 	scripts/check_flag.sh '$(FLAG)'
 
-down:
-	terraform -chdir=terraform destroy
-	rm -rf challenge/build
+hunt:
+	splunk/jq-hunts.sh logs/cloudtrail.ndjson
+
+playthrough:
+	scripts/playthrough.sh
 
 clean:
-	rm -rf challenge/build ghidra/projects logs terraform/.build
+	- docker compose down
+	rm -rf challenge/build ghidra/projects logs cloud-sim/state.json .labctl

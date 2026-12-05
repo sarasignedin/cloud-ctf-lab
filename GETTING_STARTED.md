@@ -1,22 +1,22 @@
 # Getting started — a one-page checklist
 
-New here? Follow this top to bottom. You can start today with no AWS account
-and nothing to pay.
+Everything runs on your own machine. **No AWS account, no credit card, no
+cost.** Follow this top to bottom.
 
 ---
 
-## Track A — Stage 1 offline (5 minutes, no AWS, no cost)
+## Track A — Stage 1 offline (5 minutes)
 
-Prove the lab works and get the first flag without touching the cloud.
+Get the first flag by reversing a program. No cloud needed at all.
 
-- [ ] Clone the repo and enter it:
+- [ ] Clone and enter the repo:
   ```bash
   git clone https://github.com/sarasignedin/cloud-ctf-lab.git
   cd cloud-ctf-lab
   ```
-- [ ] Install Ghidra + Java 21 (see [docs/setup.md](docs/setup.md#3-install-ghidra)),
+- [ ] Install Ghidra + Java 21 (see [docs/setup.md](docs/setup.md#install-ghidra-for-stage-1))
       and a C compiler if you don't have one.
-- [ ] Build the practice binary (uses a fake key, so no AWS needed):
+- [ ] Build the practice binary (fake key, fully offline):
   ```bash
   make binary-example
   ```
@@ -33,65 +33,64 @@ Stuck? [solutions/WALKTHROUGH.md](solutions/WALKTHROUGH.md) has every answer.
 
 ---
 
-## Track B — the full cloud lab (set aside ~1 hour)
+## Track B — the full cloud lab (~1 hour)
 
-### One-time setup
+### Start the mini-cloud
 
-- [ ] Create a **brand-new AWS account** on the **Free plan**.
-      Not a work account. Do **not** add it to an AWS Organization.
-- [ ] Turn on MFA for the root user. Don't make root access keys.
-- [ ] Create an IAM user named `ctf-admin` with AdministratorAccess, give it
-      an access key, and run:
+- [ ] Install **Docker** (free) — or skip Docker and use plain Python.
+      See [docs/setup.md](docs/setup.md).
+- [ ] Start it and build the real Stage 1 binary:
   ```bash
-  aws configure --profile ctf-admin
-  aws sts get-caller-identity --profile ctf-admin   # should print your account number
+  make up          # Docker  (or: make up-local in its own terminal)
+  make binary
   ```
-- [ ] Install the remaining tools: Terraform, AWS CLI v2, Python + boto3, jq.
-      Details in [docs/setup.md](docs/setup.md).
-
-### Deploy
-
-- [ ] Set your email for the budget alert:
-  ```bash
-  cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-  # edit the file, set alert_email
-  ```
-- [ ] Build the lab:
-  ```bash
-  make init
-  make up          # type "yes" when asked
-  make binary      # rebuilds Stage 1 with the real lab key
-  ```
-- [ ] **Click the confirmation link** in the AWS Budgets email.
 
 ### Play
 
-- [ ] Stages 2–4, attacker side: [docs/red-team.md](docs/red-team.md)
+- [ ] Reverse the binary to recover the key: [docs/stage1-ghidra.md](docs/stage1-ghidra.md)
+- [ ] Attacker, stages 2–4 (with `labctl`): [docs/red-team.md](docs/red-team.md)
 - [ ] Switch sides and hunt yourself: [docs/blue-team.md](docs/blue-team.md)
-- [ ] Bonus AWS hunting on free data: [splunk/botsv3.md](splunk/botsv3.md)
+- [ ] Bonus AWS hunting on free real data: [splunk/botsv3.md](splunk/botsv3.md)
 
-### Clean up (important)
+### Stop / reset
 
-- [ ] When you're done for good:
+- [ ] Stop the lab when you're done:
   ```bash
   make down
   ```
-  This deletes everything from AWS. Want to play again later? `make up` and
-  `make binary` give you fresh flags.
+- [ ] Wipe generated flags, logs, and build output (fresh start next time):
+  ```bash
+  make clean
+  ```
 
 ---
 
-## Will this cost money?
+## Is any of this going to cost money?
 
-Almost nothing — well under one cent. No EC2, no NAT gateway, nothing that
-runs by the hour. A $1 budget alert emails you if anything ever climbs. Full
-breakdown: [docs/safety-and-cost.md](docs/safety-and-cost.md).
+No. There's no cloud account and nothing runs off your machine. Docker
+Desktop is free for personal use; Docker Engine on Linux is free and open
+source. If you don't want Docker at all, `make up-local` runs the lab with
+plain Python.
 
-## Safety reminders
+## Verify everything works
 
-- The binary in `challenge/build/` holds a **real key** to your lab. Never
-  upload it anywhere (not even VirusTotal).
-- Only attack the account this lab created.
+Run the built-in self-test any time — it plays all four stages
+automatically and checks the logs:
+
+```bash
+make playthrough
+```
+
+## Sharing
+
+Send someone the repo. They run `make up && make binary` and get their own
+randomized flags. Nobody needs an account and nothing costs anything.
+
+## Safety reminder
+
+The binary in `challenge/build/` and the file `cloud-sim/state.json` hold
+your lab's key and answer flags (both git-ignored). The lab only talks to the
+simulator on your own machine.
 
 ---
 
@@ -99,11 +98,13 @@ breakdown: [docs/safety-and-cost.md](docs/safety-and-cost.md).
 
 | Command | What it does |
 |---|---|
-| `make help` | list every command |
+| `make up` / `make down` | start / stop the mini-cloud (Docker) |
+| `make up-local` | start it with plain Python |
 | `make binary-example` | build Stage 1 with a fake key (offline) |
 | `make binary` | build Stage 1 with your real lab key |
 | `make easy` | easier-to-read build for Ghidra beginners |
 | `make mcp` | start pyghidra-mcp for AI-assisted reversing |
 | `make check FLAG='...'` | check a flag |
-| `make up` / `make down` | build / destroy the AWS lab |
-| `make logs` | pull CloudTrail logs for the blue team |
+| `make hunt` | run the blue-team log hunts |
+| `make playthrough` | end-to-end self-test |
+| `make clean` | remove generated files |

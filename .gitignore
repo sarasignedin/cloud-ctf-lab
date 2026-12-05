@@ -1,13 +1,8 @@
-# Live lab secrets: never commit
+# Lab state: holds the keys and the answer flags. Never commit.
+cloud-sim/state.json
+
+# The built binary holds the Stage 1 key.
 challenge/build/
-*.tfstate
-*.tfstate.*
-*.tfvars
-!*.tfvars.example
-.terraform/
-.terraform.lock.hcl
-terraform/.build/
-crash.log
 
 # Your attack/defense artifacts
 logs/
@@ -16,9 +11,11 @@ ghidra/projects/
 *.gpr
 *.rep/
 
-# Local creds and tooling
+# labctl saved credentials
+.labctl/
+
+# Local tooling
 .env
-.aws/
 __pycache__/
 *.pyc
 .venv/

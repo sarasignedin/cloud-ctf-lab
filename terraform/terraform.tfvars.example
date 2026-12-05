@@ -1,5 +1,0 @@
-# Copy to terraform.tfvars (gitignored) and edit.
-alert_email      = "you@example.com"
-aws_profile      = "ctf-admin"
-region           = "us-east-1"
-budget_limit_usd = "1"

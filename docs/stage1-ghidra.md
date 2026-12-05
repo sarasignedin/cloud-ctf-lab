@@ -26,8 +26,8 @@ get enough to follow the logic.
 
 Two ground rules for this stage:
 
-- **Don't peek at the answer.** Running `terraform output` would show you
-  the key and flag directly. That's cheating yourself out of the exercise.
+- **Don't peek at the answer.** The file `cloud-sim/state.json` holds the
+  key and flags directly. Opening it is cheating yourself out of the exercise.
 - **`strings` is allowed.** `strings challenge/build/pk-updater` lists the
   readable text inside the program. Try it and see how far it gets you.
   (Spoiler: not far, and one of the things it shows is a deliberate trap.)

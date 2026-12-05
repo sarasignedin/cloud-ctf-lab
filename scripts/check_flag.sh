@@ -5,9 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -eq 1 ]] || { echo "usage: $0 'FLAG{...}'"; exit 2; }
 
-terraform -chdir=terraform output -json flags | python3 -I -c '
-import json, sys
-flags = json.load(sys.stdin)
+python3 -I -c '
+import json, sys, os
+path = "cloud-sim/state.json"
+if not os.path.exists(path):
+    sys.exit("no lab state yet. Run: make seed")
+flags = json.load(open(path))["flags"]
 guess = sys.argv[1].strip()
 for stage, value in sorted(flags.items()):
     if guess == value:

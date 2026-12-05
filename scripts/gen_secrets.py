@@ -2,11 +2,11 @@
 """
 Generate challenge/build/secrets.h for the Stage 1 binary.
 
-Input: `terraform output -json` on stdin, or --example for a safe offline
-build using the AWS documentation example credentials.
+Input: cloud-sim/state.json (written by scripts/seed.py), or --example for a
+safe offline build using the AWS documentation example credentials.
 
-The header is written to a gitignored folder. It holds a live lab key, so
-never commit it and never publish the compiled binary.
+The header is written to a gitignored folder. It holds the key the lab
+expects, so never commit it and never publish the compiled binary.
 """
 import argparse
 import json
@@ -14,6 +14,9 @@ import os
 import random
 import re
 import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE_PATH = os.path.join(os.path.dirname(HERE), "cloud-sim", "state.json")
 
 EXAMPLE = {
     "akid": "AKIAIOSFODNN7EXAMPLE",
@@ -25,17 +28,17 @@ EXAMPLE = {
 DIAG_ARG = "--diag"
 
 
-def from_terraform(raw):
-    out = json.loads(raw)
-    try:
-        return {
-            "akid": out["leaked_access_key_id"]["value"],
-            "secret": out["leaked_secret_access_key"]["value"],
-            "region": out["region"]["value"],
-            "flag": out["flags"]["value"]["stage1"],
-        }
-    except KeyError as e:
-        sys.exit(f"terraform output is missing {e}. Did `terraform apply` finish?")
+def from_state(path):
+    if not os.path.exists(path):
+        sys.exit(f"no state file at {path}. Run: make seed (or scripts/seed.py)")
+    with open(path) as f:
+        s = json.load(f)
+    return {
+        "akid": s["leaked_user"]["access_key_id"],
+        "secret": s["leaked_user"]["secret_access_key"],
+        "region": "lab-local-1",
+        "flag": s["flags"]["stage1"],
+    }
 
 
 def c_bytes(data):
@@ -62,12 +65,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--example", action="store_true",
                     help="use AWS doc example creds (offline/CI build)")
+    ap.add_argument("--state", default=STATE_PATH, help="path to cloud-sim/state.json")
     ap.add_argument("--out", default="challenge/build/secrets.h")
     ap.add_argument("--seed", type=int, default=None,
                     help="fixed seed for reproducible builds (testing only)")
     args = ap.parse_args()
 
-    s = EXAMPLE if args.example else from_terraform(sys.stdin.read())
+    s = EXAMPLE if args.example else from_state(args.state)
 
     if not re.fullmatch(r"(AKIA|ASIA)[A-Z0-9]{16}", s["akid"]):
         sys.exit("access key id does not look like an AWS key")
