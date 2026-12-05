@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the Stage 1 binary.
 #
-#   scripts/build_challenge.sh            # lab key from cloud-sim/state.json
+#   scripts/build_challenge.sh            # local track: key from cloud-sim/state.json
+#   AWS=1 scripts/build_challenge.sh      # real-AWS track: key from terraform output
 #   scripts/build_challenge.sh --example  # AWS doc example key, safe offline
 #   EASY=1 scripts/build_challenge.sh     # -O0, symbols kept (beginner mode)
 #
@@ -14,6 +15,9 @@ chmod 700 challenge/build
 
 if [[ "${1:-}" == "--example" ]]; then
   python3 -I scripts/gen_secrets.py --example --out challenge/build/secrets.h
+elif [[ "${AWS:-0}" == "1" ]]; then
+  terraform -chdir=terraform output -json \
+    | python3 -I scripts/gen_secrets.py --from-terraform --out challenge/build/secrets.h
 else
   python3 -I scripts/gen_secrets.py --out challenge/build/secrets.h
 fi

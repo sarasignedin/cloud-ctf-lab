@@ -152,10 +152,13 @@ Then switch sides and hunt yourself: [blue-team.md](blue-team.md).
 
 ---
 
-## Want the real AWS CLI feel?
+## Want to run this against real AWS?
 
 `labctl` mirrors the `aws` commands on purpose, so what you just did maps
 one-to-one to real AWS: `aws sts get-caller-identity`, `aws iam
 get-user-policy`, `aws lambda get-function`, `aws sts assume-role`, `aws s3
-cp`, `aws ssm get-parameters-by-path --with-decryption`. The concepts and the
-log trail are identical; only the backend is local and free.
+cp`, `aws ssm get-parameters-by-path --with-decryption`.
+
+There's a full **real-AWS track** that deploys this same chain into an actual
+AWS account with Terraform, for pennies: [aws-track.md](aws-track.md). The
+concepts and the log trail are identical either way.

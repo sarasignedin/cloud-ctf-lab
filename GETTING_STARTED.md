@@ -65,12 +65,33 @@ Stuck? [solutions/WALKTHROUGH.md](solutions/WALKTHROUGH.md) has every answer.
 
 ---
 
+## Track C — real AWS (optional, pennies)
+
+Want to run against genuine AWS instead of the simulator? Full steps in
+[docs/aws-track.md](docs/aws-track.md). The short version:
+
+- [ ] New AWS account on the Free plan, with a `ctf-admin` CLI profile.
+- [ ] Deploy and build:
+  ```bash
+  cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # set your email
+  make aws-init && make aws-up && make aws-binary
+  ```
+- [ ] Play stages 2–4 with the real `aws` CLI; `make aws-logs` for the blue team.
+- [ ] Tear down when done: `make aws-down`.
+
+Cost is pennies (no EC2/NAT; a $1 budget alert is deployed). Details:
+[docs/safety-and-cost.md](docs/safety-and-cost.md).
+
+---
+
 ## Is any of this going to cost money?
 
-No. There's no cloud account and nothing runs off your machine. Docker
-Desktop is free for personal use; Docker Engine on Linux is free and open
-source. If you don't want Docker at all, `make up-local` runs the lab with
-plain Python.
+The **local track** is completely free — no cloud account, nothing runs off
+your machine. Docker Desktop is free for personal use; Docker Engine on Linux
+is free and open source. No Docker? `make up-local` runs it with plain Python.
+
+The **AWS track** (optional) needs an account with a card, but the lab itself
+costs pennies and a $1 budget alert warns you if anything climbs.
 
 ## Verify everything works
 

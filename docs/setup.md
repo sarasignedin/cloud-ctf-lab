@@ -1,8 +1,12 @@
 # Setup
 
-No AWS account. No credit card. No phone number. The whole cloud runs on
-your own machine as a small simulator, so you (and anyone you share this
-with) can play for free.
+This page covers the **local track**: the whole cloud runs on your own
+machine as a small simulator, so you (and anyone you share this with) can
+play for free — no AWS account, no credit card, no phone number.
+
+> Prefer to run against **real AWS**? That option is back too — see
+> [aws-track.md](aws-track.md). It costs pennies. This page's Ghidra, `jq`,
+> and Splunk steps apply to both tracks.
 
 **Windows users:** run everything inside **WSL2 Ubuntu**. If you don't have
 it, open PowerShell as administrator, run `wsl --install`, restart, and open

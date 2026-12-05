@@ -14,8 +14,19 @@ ghidra/projects/
 # labctl saved credentials
 .labctl/
 
+# AWS track: terraform state holds the key and flags
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform/
+.terraform.lock.hcl
+terraform/.build/
+crash.log
+
 # Local tooling
 .env
+.aws/
 __pycache__/
 *.pyc
 .venv/

@@ -33,6 +33,19 @@ jobs:
       - name: Full attack-and-hunt self-test
         run: make playthrough
 
+  terraform:
+    # Validates the real-AWS track without deploying anything.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
   stage1-build-and-solve:
     runs-on: ubuntu-latest
     steps:

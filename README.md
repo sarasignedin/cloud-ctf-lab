@@ -18,14 +18,18 @@ if you get stuck.
 > **New here? Start with [GETTING_STARTED.md](GETTING_STARTED.md)** — a
 > one-page checklist. The first stage takes about 5 minutes.
 
-### How is this free?
+### Two ways to run it
 
-Real AWS always needs an account with a card and phone number. So instead of
-real AWS, this lab runs a tiny **local simulator** — a "mini-cloud" that
-speaks the same API shapes, enforces the same permissions, and writes the
-same CloudTrail-style logs. It runs in Docker (or plain Python) on your
-laptop. The attack techniques and the log-hunting you learn are the same
-ones you'd use on real AWS; only the backend is local and free.
+- **Local track (default, free):** the whole cloud runs on your own machine
+  as a tiny **mini-cloud** simulator that speaks the same API shapes,
+  enforces the same permissions, and writes the same CloudTrail-style logs.
+  Runs in Docker or plain Python. No account, no card — ideal for sharing.
+- **Real-AWS track (optional, pennies):** deploy the same chain into a real
+  AWS account with Terraform and use the real `aws` CLI and real CloudTrail.
+  See [docs/aws-track.md](docs/aws-track.md).
+
+The attack techniques and the log-hunting are identical either way; only the
+backend differs. Stage 1 (Ghidra) is the same on both.
 
 ---
 
@@ -135,6 +139,9 @@ When you're done: `make down` to stop, `make clean` to wipe generated files.
 **Want to try Stage 1 right now with nothing installed but Ghidra?**
 `make binary-example` builds it with a fake key, fully offline.
 
+**Prefer real AWS?** `make aws-init && make aws-up && make aws-binary` — full
+steps in [docs/aws-track.md](docs/aws-track.md).
+
 ---
 
 ## Where to go for each stage
@@ -145,6 +152,7 @@ When you're done: `make down` to stop, `make clean` to wipe generated files.
 | 1b. Do it again with an AI agent (**pyghidra-mcp**) | [docs/pyghidra-mcp.md](docs/pyghidra-mcp.md) |
 | 2–4. Use the stolen key (with `labctl`) | [docs/red-team.md](docs/red-team.md) |
 | Blue team: catch yourself in the logs | [docs/blue-team.md](docs/blue-team.md) |
+| Optional: run the whole thing on real AWS | [docs/aws-track.md](docs/aws-track.md) |
 | Bonus: practice on real AWS data (BOTS v3) | [splunk/botsv3.md](splunk/botsv3.md) |
 | Stuck? Full answers (spoilers!) | [solutions/WALKTHROUGH.md](solutions/WALKTHROUGH.md) |
 
@@ -170,15 +178,16 @@ When you're done: `make down` to stop, `make clean` to wipe generated files.
 ## What's in this repo
 
 ```
-cloud-sim/        the mini-cloud server + its generated state (your flags live here)
-labctl            the lab's AWS-CLI stand-in, used for stages 2–4
+cloud-sim/        LOCAL track: the mini-cloud server + its generated state (your flags)
+labctl            the lab's AWS-CLI stand-in, used for stages 2–4 on the local track
+terraform/        AWS track: the same chain as real AWS resources + CloudTrail + budget
 challenge/        updater.c (Stage 1 source; the key is generated, never committed)
-scripts/          seed, build, flag check, playthrough self-test, pyghidra-mcp launcher
+scripts/          seed, build, flag check, playthrough self-test, CloudTrail collector, mcp launcher
 Dockerfile        }
-docker-compose.yml } one-command startup
+docker-compose.yml } one-command local startup
 .mcp.json         pyghidra-mcp wired up for Claude Code
 splunk/           Splunk settings, detections D1–D7, jq versions, BOTS v3 prompts
-docs/             step-by-step player guides (no spoilers)
+docs/             step-by-step player guides (no spoilers), incl. aws-track.md
 solutions/        SPOILERS: walkthrough, key-recovery scripts for Python, PyGhidra and Ghidra
 ```
 

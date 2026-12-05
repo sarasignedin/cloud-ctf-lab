@@ -9,6 +9,10 @@ played: **`logs/cloudtrail.ndjson`**, one event per line. Unlike real AWS,
 it's written instantly, so there's nothing to wait for and nothing to
 download.
 
+> **On the real-AWS track?** Run `make aws-logs` first to pull CloudTrail
+> from S3 into that same file (allow ~15 minutes after your attack for AWS to
+> deliver the logs). Everything below then works the same.
+
 ---
 
 ## Step 1: open the logs

@@ -2,8 +2,10 @@
 """
 Generate challenge/build/secrets.h for the Stage 1 binary.
 
-Input: cloud-sim/state.json (written by scripts/seed.py), or --example for a
-safe offline build using the AWS documentation example credentials.
+Input (pick one):
+  - default: cloud-sim/state.json, written by scripts/seed.py (local track)
+  - --from-terraform: `terraform output -json` on stdin (real-AWS track)
+  - --example: AWS documentation example creds, for a safe offline build
 
 The header is written to a gitignored folder. It holds the key the lab
 expects, so never commit it and never publish the compiled binary.
@@ -41,6 +43,20 @@ def from_state(path):
     }
 
 
+def from_terraform(raw):
+    """Real-AWS track: parse `terraform output -json` from stdin."""
+    out = json.loads(raw)
+    try:
+        return {
+            "akid": out["leaked_access_key_id"]["value"],
+            "secret": out["leaked_secret_access_key"]["value"],
+            "region": out["region"]["value"],
+            "flag": out["flags"]["value"]["stage1"],
+        }
+    except KeyError as e:
+        sys.exit(f"terraform output is missing {e}. Did `terraform apply` finish?")
+
+
 def c_bytes(data):
     return ", ".join(f"0x{b:02x}" for b in data)
 
@@ -65,13 +81,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--example", action="store_true",
                     help="use AWS doc example creds (offline/CI build)")
+    ap.add_argument("--from-terraform", action="store_true",
+                    help="read `terraform output -json` from stdin (real-AWS track)")
     ap.add_argument("--state", default=STATE_PATH, help="path to cloud-sim/state.json")
     ap.add_argument("--out", default="challenge/build/secrets.h")
     ap.add_argument("--seed", type=int, default=None,
                     help="fixed seed for reproducible builds (testing only)")
     args = ap.parse_args()
 
-    s = EXAMPLE if args.example else from_state(args.state)
+    if args.example:
+        s = EXAMPLE
+    elif args.from_terraform:
+        s = from_terraform(sys.stdin.read())
+    else:
+        s = from_state(args.state)
 
     if not re.fullmatch(r"(AKIA|ASIA)[A-Z0-9]{16}", s["akid"]):
         sys.exit("access key id does not look like an AWS key")
