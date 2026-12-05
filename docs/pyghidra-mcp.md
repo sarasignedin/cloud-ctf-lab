@@ -1,25 +1,40 @@
-# Stage 1b: agent-assisted reversing with pyghidra-mcp
+# Stage 1b: let an AI agent drive Ghidra (pyghidra-mcp)
 
-[pyghidra-mcp](https://github.com/clearbluejar/pyghidra-mcp) runs Ghidra
-headless through PyGhidra and exposes it to an AI agent as MCP tools:
-decompiling, cross-references, string and byte reads, and renaming and
-commenting. It works on whole projects, so you can load several binaries
-at once.
+This is the same puzzle as Stage 1, but instead of clicking around Ghidra
+yourself, you let an AI agent do the reverse engineering while you check its
+work.
 
-Treat this as a **second pass**. Solve Stage 1 by hand first, or at least
-get through hint 3, so you can judge whether the agent is right.
+**What pyghidra-mcp is.** Ghidra can run without its window (that's
+"headless"). [pyghidra-mcp](https://github.com/clearbluejar/pyghidra-mcp)
+wraps headless Ghidra and exposes it over **MCP**, the protocol that lets AI
+tools like Claude use outside programs. So the agent gets real Ghidra
+abilities: decompile a function, find where something is used, read bytes
+and strings, and rename or comment on things.
 
-## Requirements
+**Do Stage 1 by hand first**, or at least get through hint 3. The whole
+point of this stage is judging whether the agent is right, and you can't do
+that if you don't know the answer yourself yet.
 
-- Ghidra 12.x and JDK 21, with `GHIDRA_INSTALL_DIR` set
-- `uv` (for `uvx`) and Python 3.10+
-- Claude Code, or any MCP client
-- The binary: `make binary` (live) or `make binary-example` (offline)
+---
 
-## Option A: stdio, zero setup (Claude Code)
+## What you need
 
-This repo ships a project-scoped `.mcp.json`. Start Claude Code from the repo
-root and approve the `pyghidra-mcp` server when it asks:
+- Ghidra 12.x and Java 21, with `GHIDRA_INSTALL_DIR` set (from
+  [setup.md](setup.md#3-install-ghidra))
+- `uv` installed (it provides the `uvx` command)
+- Claude Code, or any other MCP client
+- The built program: `make binary` (real key) or `make binary-example`
+  (offline, fake key)
+
+You don't install pyghidra-mcp yourself. `uvx` downloads and runs it on
+demand.
+
+---
+
+## Option A: the zero-setup way (Claude Code)
+
+This repo already includes a file called `.mcp.json` that tells Claude Code
+how to start pyghidra-mcp. So you just:
 
 ```bash
 export GHIDRA_INSTALL_DIR=/path/to/ghidra_12.x_PUBLIC
@@ -27,52 +42,80 @@ make binary
 claude
 ```
 
-The first start takes a minute or two while Ghidra imports and analyzes
-the binary. In stdio mode the server prints nothing while it waits. That's normal.
+When Claude Code starts, it asks permission to use the `pyghidra-mcp`
+server. Approve it.
 
-## Option B: HTTP server (better for long sessions, or with the GUI)
+**The first start takes a minute or two** while Ghidra imports and analyzes
+the program. In this mode the server prints nothing while it works. That
+silence is normal, not a freeze.
+
+---
+
+## Option B: run it as a local server
+
+Better if you want a long session, or want to watch Ghidra's window while
+the agent works.
 
 ```bash
-make mcp                       # or: GUI=1 scripts/start_pyghidra_mcp.sh
-# in another terminal:
+make mcp                    # starts the server on your machine
+```
+
+That runs it on `127.0.0.1:8000`. Then, in another terminal, connect Claude
+Code to it:
+
+```bash
 claude mcp add --transport http pyghidra-mcp http://127.0.0.1:8000/mcp
 ```
 
-`GUI=1` opens a live Ghidra window that the agent drives, so you can watch
-renames and comments show up as they happen.
+To watch the agent work in a live Ghidra window, start it with
+`GUI=1 scripts/start_pyghidra_mcp.sh` instead. You'll see its renames and
+comments appear as it makes them.
 
-## Prompts that teach instead of just solving
+---
 
-Paste these one at a time. Make the agent show its evidence.
+## Prompts to try
+
+Paste these to the agent one at a time. Each one asks it to **show its
+evidence**, so you're learning, not just watching it finish.
 
 1. *"List the binaries in the project and their metadata. What compiler and
-   architecture? Is it stripped?"*
-2. *"Search strings for anything credential-like. For each hit, list xrefs
-   and tell me whether it's actually used as a credential."* (It should catch
-   the decoy.)
-3. *"Find the function that XOR-decodes data with a 4-byte key. Decompile
-   it, rename it `xor_decode`, and list every caller with the arrays they
-   pass in."*
-4. *"Read the bytes of each array and of the key, decode them, and show
-   the arithmetic for the first 4 bytes so I can check it."*
-5. *"Which `memcpy` order builds the 40-character secret? Quote the
-   decompiled lines."*
-6. *"Find the code path that prints a build tag. What argument triggers it?
-   Rename the function and add a comment with the decoded flag."*
+   architecture is this, and is it stripped?"*
+2. *"Search the strings for anything that looks like a credential. For each
+   hit, show me where it's used and tell me whether it's actually used as a
+   credential."* (A good agent will flag the `AKIA...EXAMPLE` string as the
+   decoy.)
+3. *"Find the function that unscrambles data with a repeating 4-byte XOR
+   key. Decompile it, rename it `xor_decode`, and list every function that
+   calls it along with the arrays passed in."*
+4. *"Read the bytes of each array and the key, unscramble them, and show me
+   the arithmetic for the first 4 bytes so I can check it by hand."*
+5. *"Which order do the two `memcpy` calls use to build the 40-character
+   secret? Quote the decompiled lines."*
+6. *"Find the code that prints a build tag. What command-line option
+   triggers it? Rename that function and add a comment with the unscrambled
+   flag."*
 7. *"Write a PyGhidra script that does steps 3–5 automatically for any
-   rebuild of this binary."* Compare it with `solutions/pyghidra_solve.py`.
+   rebuild of this program."* Then compare it to `solutions/pyghidra_solve.py`.
 
-## Verify, don't trust
+---
 
-- Check flag 1 with `make check`.
-- Confirm the key works: `aws sts get-caller-identity` with the recovered
-  values (Stage 2 starts here anyway).
-- If the agent got the secret halves backwards, the call fails with
-  `SignatureDoesNotMatch`. That's a good lesson about checking LLM output.
+## Always verify the agent
 
-## Headless without an agent
+AI agents are confident even when wrong, so check:
 
-`make solve-pyghidra` runs `solutions/pyghidra_solve.py`. It loads the
-binary through PyGhidra, runs the known-plaintext key hunt over every
-memory block, labels the hits, and saves the annotated project under
-`ghidra/projects/`. **Spoiler.**
+- Run `make check FLAG='FLAG{...}'` on the flag it reports.
+- Confirm the key actually works (this is also how Stage 2 begins):
+  `aws sts get-caller-identity` with the recovered ID and secret.
+- If the agent put the two secret halves in the wrong order, AWS replies
+  `SignatureDoesNotMatch`. That's a built-in lesson: don't trust an agent's
+  output until it's verified.
+
+---
+
+## Running it without any agent
+
+If you just want the answer computed for you, `make solve-pyghidra` runs
+`solutions/pyghidra_solve.py`. It loads the program through PyGhidra, hunts
+for the key across memory, labels what it finds, and saves an annotated
+Ghidra project under `ghidra/projects/` that you can open afterward. **This
+is a spoiler**, so use it to confirm, not to skip the learning.

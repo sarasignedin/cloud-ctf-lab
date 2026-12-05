@@ -1,67 +1,101 @@
-# Blue team: hunt yourself
+# Blue team: catch yourself
 
-You just attacked this account. Now pretend you didn't. All you have is
-CloudTrail.
+You just broke into the account. Now switch hats and become the security
+analyst who has to figure out what happened, using only the logs. This is
+what a lot of real cloud security work actually looks like.
 
-## Get the data
+The only evidence you have is **CloudTrail**, AWS's record of every action
+taken in the account.
+
+---
+
+## Step 1: get the logs
 
 ```bash
-# wait ~15 min after the attack for CloudTrail delivery
-make logs                                 # -> logs/cloudtrail.ndjson
+# wait ~15 minutes after your attack so AWS has delivered the logs
+make logs
 ```
 
-Splunk: upload as sourcetype `ctf:cloudtrail`, index `ctf` (see
-[setup.md](setup.md#4-splunk-blue-team)).
-No Splunk: `splunk/jq-hunts.sh logs/cloudtrail.ndjson`.
+That saves them to `logs/cloudtrail.ndjson` (one event per line).
 
-## Investigation questions
+**If you installed Splunk:** upload that file with source type
+`ctf:cloudtrail` and index `ctf` (see
+[setup.md](setup.md#5-splunk-only-for-the-defender-side)). Then search using
+`splunk/detections.spl`.
 
-Answer each with a query, not with your memory of the attack.
+**If you skipped Splunk:** use the `jq` version, which needs no setup:
 
-1. Which long-term access key was used by someone other than the admin?
-   What was its **first** API call, and when?
-2. What source IP and user agent did it use? Did they ever change?
-3. List every enumeration call it made, in order. Which ones failed?
-4. Which Lambda function was pulled, and did the attacker get the code or
-   only the configuration?
-5. Which role was assumed? What session name did the attacker choose? Was an
-   ExternalId presented?
-6. What temporary key (`ASIA...`) did that AssumeRole return? List
-   everything done with it.
-7. Which S3 objects were read? Were the decoys read too?
-8. Which parameter was decrypted?
-9. How many minutes passed between the first use of the leaked key and the
-   SecureString read?
-10. Write a one-paragraph incident summary: initial access, discovery,
-    privilege escalation, collection, and what to fix.
+```bash
+splunk/jq-hunts.sh logs/cloudtrail.ndjson
+```
 
-## Detections
+---
 
-`splunk/detections.spl` has seven searches. For each one:
+## Step 2: investigate
 
-- Run it and confirm it fires on your attack.
-- Write down **one false positive** it would hit in a real account, and
-  tune it.
-- Map it to MITRE ATT&CK for Cloud (for example T1552.001 Credentials In
-  Files, T1087.004 Cloud Account discovery, T1078.004 Valid Accounts: Cloud).
+Answer each question with a search, not from memory of what you did. That's
+the discipline: the logs are your only source of truth.
 
-D4 is the one to master. It follows the `ASIA` key from AssumeRole's
-response to every call that session made. That join is how you prove a
-role-chaining story from start to finish.
+1. Which long-term key (`AKIA...`) was used by someone other than the admin?
+   What was its very **first** action, and when?
+2. What source IP and user agent did it use? Did either ever change?
+3. List every "looking around" call it made, in order. Which failed?
+4. Which Lambda function was pulled, and did the attacker get the actual
+   **code**, or only the configuration?
+5. Which role was assumed? What session name did the attacker pick? Was an
+   ExternalId used?
+6. What temporary key (`ASIA...`) did that role hand back? List everything
+   done with it.
+7. Which files in S3 were read? Were the decoys read too?
+8. Which secret parameter was decrypted?
+9. How many minutes passed between the first use of the stolen key and the
+   secret being read?
+10. Write a one-paragraph incident summary: how they got in, what they
+    looked at, how they gained more access, what they took, and what to fix.
 
-D7 is a home-made risk-based alerting rollup: each behavior adds points to
-the principal, and the alert fires on the total, not on any single event. If
-you have Enterprise Security, rebuild it with real risk rules and a risk
-incident rule.
+The `jq-hunts.sh` output is grouped to help with most of these. In Splunk,
+each detection below answers some of them.
 
-## Fix it (the remediation report)
+---
 
-Write the three changes that would have broken the chain, and prove them
-by changing the Terraform and re-running your attack:
+## Step 3: the detection rules
 
-1. A long-term key in a binary (rotate it, and use short-lived credentials
-   from the instance or workload instead).
-2. Secrets passed through Lambda environment variables (move them to
-   Secrets Manager with resource policies, and restrict `GetFunction`).
-3. An ExternalId used as an internal "password" (that isn't what it's for;
-   trust the specific role instead).
+`splunk/detections.spl` has seven saved searches, D1 through D7. For each one:
+
+- Run it and confirm it catches your attack.
+- Think of **one false alarm** it might cause in a real company, and adjust
+  it so that wouldn't trip it.
+- Map it to a technique in MITRE ATT&CK for Cloud (for example T1552.001
+  "credentials in files," T1087.004 "cloud account discovery," T1078.004
+  "valid cloud accounts"). ATT&CK is the industry's shared vocabulary for
+  attacker behavior.
+
+**D4 is the one worth mastering.** It follows the temporary `ASIA` key from
+the moment the role was assumed through every single thing that session did.
+Connecting "this user assumed this role and then did these things" is the
+heart of investigating this kind of attack.
+
+**D7 is a mini version of risk-based alerting (RBA).** Instead of firing on
+any single event, it adds up risk points for each suspicious behavior by the
+same user, and only alerts when the total crosses a line. That's how modern
+SOCs cut down on noise. If you have Splunk Enterprise Security, try
+rebuilding D7 with its real risk framework.
+
+---
+
+## Step 4: fix it (the remediation report)
+
+Finding the attack is half the job. Now prevent it. Write down the three
+changes that would each have broken the chain, then **prove it**: change the
+Terraform, re-run your attack, and watch it fail.
+
+1. **A key hidden in a program.** Rotate it, and switch to short-lived
+   credentials handed out at runtime instead of a permanent key.
+2. **Secrets in Lambda environment variables.** Anyone who can read the
+   function's config can read them. Move them to Secrets Manager and limit
+   who can call `GetFunction`.
+3. **Using ExternalId like a password.** That's not what it's for. Trust the
+   specific role that should assume it, not anyone who knows the value.
+
+Writing this report, with before/after proof, is the single most portfolio-
+worthy thing you'll produce here.

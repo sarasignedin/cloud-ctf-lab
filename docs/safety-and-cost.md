@@ -1,5 +1,10 @@
 # Safety and cost
 
+New to AWS and worried about a surprise bill? That's a healthy instinct.
+This page lays out exactly what the lab creates, why it costs almost
+nothing, and how little the stolen key can actually reach. The one rule that
+matters most: **use a brand-new AWS account that has nothing else in it.**
+
 ## What gets deployed
 
 | Resource | Cost |

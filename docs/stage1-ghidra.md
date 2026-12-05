@@ -1,70 +1,134 @@
 # Stage 1: reverse `pk-updater`
 
-**Scenario.** A build server leaked `pk-updater`, a little fleet updater.
-Rumor says it phones home to AWS with baked-in credentials. Get them, and
-find the hidden build tag (flag 1) while you're in there.
+**The story.** A company's build server leaked a little program called
+`pk-updater`. It's a "fleet updater" that quietly logs in to AWS to upload
+some data. Word is that it has an AWS login baked right into it. Your job is
+to open the program up, pull out that login, and find a hidden flag along
+the way.
 
-**Target.** `challenge/build/pk-updater` (stripped, -O1). Use `make easy`
-for a version with symbols if you're new to Ghidra.
+**Your target:** `challenge/build/pk-updater`, which you built with
+`make binary` (or `make binary-example` for the offline version).
 
-**Goal.** Recover:
+**What you're trying to find:**
 
-- the AWS access key ID (starts with `AKIA`)
-- the 40-character secret access key
+- an AWS **access key ID** (starts with `AKIA`)
+- its 40-character **secret access key**
 - `FLAG{ghidra-found-me-...}`
 
-## Rules
+---
 
-- Don't read `terraform output`. That's the answer key.
-- `strings` is allowed. See how far it gets you. (Not far, and one thing it
-  finds is a trap.)
+## First, a word on what "reverse engineering" means here
 
-## Hints (open one at a time)
+The program is a **binary**: compiled machine code, not readable source.
+Ghidra's job is to turn that back into something close to C code so you can
+read what it does. You won't get the original source back exactly, but you
+get enough to follow the logic.
 
-<details><summary>Hint 1: where to start</summary>
+Two ground rules for this stage:
 
-Ghidra's auto-analysis finds `entry`, which calls `__libc_start_main`. The
-first argument to that call is `main`. Rename it.
+- **Don't peek at the answer.** Running `terraform output` would show you
+  the key and flag directly. That's cheating yourself out of the exercise.
+- **`strings` is allowed.** `strings challenge/build/pk-updater` lists the
+  readable text inside the program. Try it and see how far it gets you.
+  (Spoiler: not far, and one of the things it shows is a deliberate trap.)
+
+---
+
+## Getting oriented in Ghidra
+
+If you've never opened Ghidra, here's the five-minute version:
+
+1. Launch it: `"$GHIDRA_INSTALL_DIR/ghidraRun"`.
+2. **File → New Project → Non-Shared Project.** Name it anything.
+3. **File → Import File**, pick `challenge/build/pk-updater`, accept the
+   defaults.
+4. Double-click the file in your project. Ghidra asks to **analyze** it.
+   Say yes and accept the default options. Give it a minute.
+5. On the left, the **Symbol Tree** lists functions. The middle is the
+   disassembly; the panel on the right is the **Decompiler**, which shows
+   the C-like version. The Decompiler is where you'll spend your time.
+
+When you rename something (select it and press `L`) or retype a variable
+(press `Ctrl+L`), the Decompiler updates everywhere. Renaming things as you
+figure them out is how you keep your bearings.
+
+New to this? Build the easier version with `make easy` first. It keeps the
+function names and turns off optimizations, so the decompiled code is much
+closer to the original `updater.c`.
+
+---
+
+## Hints
+
+Open these one at a time. Try the step yourself before opening the next one.
+
+<details><summary>Hint 1: where does the program start?</summary>
+
+Ghidra marks the real start as `entry`. It calls a system function
+`__libc_start_main`, and the first thing passed to that call is the actual
+`main` function. Double-click into it and rename it `main` so you don't lose it.
 </details>
 
-<details><summary>Hint 2: the AKIA string in strings output</summary>
+<details><summary>Hint 2: that AKIA string from `strings`</summary>
 
-That's AWS's public documentation example key. The program even prints
-that it's disabled. The real one is never stored in plain text.
+The `AKIAIOSFODNN7EXAMPLE` you can see in plain text is AWS's public
+documentation example key, not a real one. The program even prints that it's
+"disabled." Real credentials are never left sitting in plain text, so keep
+looking. This string is there to catch lazy hunters.
 </details>
 
-<details><summary>Hint 3: shape of the decoder</summary>
+<details><summary>Hint 3: find the unscrambler</summary>
 
-Look for a small loop that reads one byte from a constant array, XORs it
-with `something[i & 3]`, and writes to a stack buffer. That's a 4-byte
-repeating XOR key. Find every caller and note which arrays they pass.
+Look for a small loop that reads one byte from a fixed array, combines it
+with `something[i & 3]` using XOR, and writes the result into a buffer.
+`i & 3` means "cycle through 4 values," so this is a **4-byte repeating XOR
+key**. Rename that function `xor_decode`, then find everywhere it's called
+and note which arrays get passed in.
 </details>
 
-<details><summary>Hint 4: the secret is in two pieces</summary>
+<details><summary>Hint 4: the secret comes in two halves</summary>
 
-Two 20-byte arrays get decoded and `memcpy`'d next to each other. The order
-of the `memcpy` calls decides which half comes first. Don't trust the order
-the arrays sit in memory.
+Two separate 20-byte arrays get unscrambled and then copied next to each
+other with `memcpy` to form the 40-character secret. The **order of the two
+`memcpy` calls** decides which half comes first. Don't assume it's the order
+the arrays happen to sit in memory. Get this backwards and AWS will later
+reject the key with `SignatureDoesNotMatch`.
 </details>
 
 <details><summary>Hint 5: the flag</summary>
 
-One path through `main` only runs for a specific command-line argument, and
-that argument is XOR'd too. Either decode the argument and run the binary,
-or read the function that writes the tag one character at a time. In the
-decompiler, press `R` on the constants or set the buffer type to `char[]`.
+One path through `main` only runs when the program is given a specific
+command-line option, and even that option is XOR-scrambled. Two ways to get
+the flag: unscramble the option and run the program with it, or just read
+the function that builds the flag (it writes it one character at a time). In
+the Decompiler, pressing `R` on a number shows its character, which makes
+these easier to read.
 </details>
 
-<details><summary>Hint 6: automate it</summary>
+<details><summary>Hint 6: let the computer do it</summary>
 
-You know the first 4 plaintext bytes of an access key ID (`AKIA`). If you
-XOR them with the right 4 encrypted bytes, you get the key. Write a Ghidra
-script that tries this at every offset in `.rodata`.
+You already know the first 4 characters of any AWS key ID: `AKIA`. If you
+XOR those against the first 4 scrambled bytes, you recover the key. Then try
+that key at every position in the program's data. That's a "known-plaintext"
+attack, and it's a great little Ghidra script to write. (If you want to see
+one already written, that's the next page, and `solutions/`.)
 </details>
 
-## Then
+---
 
-Check your flag with `make check FLAG='FLAG{...}'`, then:
+## Check your work
 
-- Do it again with an AI agent driving Ghidra: [pyghidra-mcp.md](pyghidra-mcp.md)
-- Use the key: [red-team.md](red-team.md)
+Found the flag? Verify it:
+
+```bash
+make check FLAG='FLAG{ghidra-found-me-...}'
+```
+
+It tells you if it's right without revealing the others.
+
+## Next
+
+- **Do it again, but let an AI agent drive Ghidra:**
+  [pyghidra-mcp.md](pyghidra-mcp.md). This is the part you specifically
+  wanted to try.
+- **Use the key you just found:** [red-team.md](red-team.md).
